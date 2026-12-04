@@ -4,7 +4,18 @@
 
 不依赖 ParaHuman 系列模块：普通 Aurabot 用户装上就能用；如果装了 ParaHuman Memory Core，会自动把她的长期记忆库一起备份。
 
-> 版本：0.1.0 · 模块 API：1 · 适用：Aurabot 1.2.x
+> 版本：0.1.1 · 模块 API：1 · 适用：Aurabot 1.2.x
+
+## 更新日志
+
+### 0.1.1
+- **修复大备份 `Failed to allocate memory`**：ZIP 改为流式写盘（`writeZipFile`），S3 改为流式上传（`s3PutFile`）；不再把所有文件读进内存。实测全量备份 106 MB 时进程 RSS 约 71 MB、堆 6 MB。
+- **真实 DSH 根发现**：从 `api.dataDir()` 反推 `DSH_HOME`，支持云电脑的 `%APPDATA%\dsh-desktop\harness`，不再只认 `~/.dsh`。
+- S3：新增从 S3 直接下载并恢复；修正 endpoint 带 basePath 时的 SigV4 签名。
+- 备份/恢复显式传递 `dataRoot`/`dshHome`，避免备错目录。
+
+### 0.1.0
+- 初版：Aurabot 数据 + DSH 会话备份/恢复，可选 Core/附件，S3、定时、保留份数。
 
 ---
 
@@ -105,9 +116,9 @@ aurabot-migrate-<stamp>.zip
 
 | 层级 | 结果 |
 |---|---|
-| UNIT（`node --test test/unit.test.mjs`） | **19/19 PASS**（ZIP 往返、备份构建含 memory/session、S3 PUT/List/Prune mock） |
+| UNIT（`node --test test/unit.test.mjs`） | **24/24 PASS**（ZIP 往返/流式写、备份构建含 memory/session、S3 PUT/GET/List/Prune/stream mock） |
 | MOCK_HOST（`node --test test/module.test.mjs`，Fake API） | **9/9 PASS**（setup、路由、/run 生成备份、/status、/delete） |
-| REAL DSH Runtime | **NOT_RUN**（开发机 DSH 插件空闲时未热加载；装上后看面板是否出现即可确认） |
+| REAL DSH Runtime | **PASS（0.1.0）**：面板已出现「迁移与备份」；0.1.1 流式修复待重载后复测 |
 | 真实 S3（Cloudflare R2） | **PASS**（2026-12-04，测试桶 `test-migrate`：PUT/GET/LIST/DELETE + 模块备份上传/下载 **9/9 PASS**；region=`auto`、path-style=true） |
 
 ## 兼容性与边界

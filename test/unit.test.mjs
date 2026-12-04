@@ -140,6 +140,29 @@ const ok = (name, cond, detail = '') => { if (cond) { pass++; console.log('PASS'
   ok('s3 basePath in URL', seen.url === '/s3/b/p/x.zip', seen.url);
 }
 
+// 6) S3 流式上传文件（s3PutFile）
+{
+  const seen = {};
+  const server = http.createServer((req, res) => {
+    seen.url = req.url; seen.len = Number(req.headers['content-length'] || 0);
+    let n = 0; req.on('data', (c) => n += c.length); req.on('end', () => { seen.bytes = n; res.writeHead(200); res.end(); });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const port = server.address().port;
+  const file = path.join(tmp, 'stream-upload.bin');
+  fs.writeFileSync(file, Buffer.alloc(300 * 1024, 7));
+  const { s3PutFile } = await import('../lib/s3.mjs');
+  const settings = {
+    s3Enabled: true, s3Endpoint: `http://127.0.0.1:${port}`, s3Region: 'us-east-1', s3Bucket: 'b',
+    s3Prefix: 'p/', s3AccessKey: 'AK', s3SecretKey: 'SK', s3PathStyle: true,
+  };
+  await s3PutFile(settings, 'big.zip', file);
+  server.close();
+  ok('s3PutFile content-length', seen.len === 300 * 1024, String(seen.len));
+  ok('s3PutFile bytes streamed', seen.bytes === 300 * 1024, String(seen.bytes));
+  ok('s3PutFile path', seen.url === '/b/p/big.zip', seen.url);
+}
+
 console.log(`\nRESULT: ${pass} pass / ${fail} fail`);
 fs.rmSync(tmp, { recursive: true, force: true });
 process.exit(fail ? 1 : 0);

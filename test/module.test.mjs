@@ -25,7 +25,7 @@ process.env.DSH_HOME = dsh;
 
 const routes = {};
 const disposers = [];
-const moduleDir = path.join(tmp, 'moddata');
+const moduleDir = path.join(dsh, 'plugins-data', 'aurabot', 'modules-data', 'aurabot-migrate');
 fs.mkdirSync(moduleDir, { recursive: true });
 const settings = {
   enabled: false, intervalHours: 24, keepLocal: 7, keepRemote: 30,

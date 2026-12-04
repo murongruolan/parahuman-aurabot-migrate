@@ -1,15 +1,15 @@
 // aurabot-migrate — Aurabot 一键迁移/备份模块
 // 不依赖 ParaHuman 模块：Core/附件自动检测，没有就跳过。
 import { existsSync, mkdirSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs';
-import { join, basename } from 'node:path';
+import { join, basename, resolve } from 'node:path';
 import { buildBackup, listLocalBackups, pruneLocalBackups } from './lib/backup.mjs';
 import { restorePackage } from './lib/restore.mjs';
-import { s3Ready, s3Put, s3Get, s3List, pruneRemote } from './lib/s3.mjs';
+import { s3Ready, s3PutFile, s3Get, s3List, pruneRemote } from './lib/s3.mjs';
 
 export default {
   id: 'aurabot-migrate',
   name: '迁移与备份',
-  version: '0.1.0',
+  version: '0.1.1',
   api: 1,
   description: '一键备份/恢复 Aurabot 数据与 DSH 会话；可选包含 Core 记忆和 DSH 附件，支持 S3 兼容存储、定时备份与保留最新 N 份。',
   defaults: {
@@ -47,6 +47,9 @@ export default {
   panel: 'panel.js',
   setup(api) {
     const backupsDir = api.dataDir('backups');
+    // 从模块数据目录反推真实 DSH_HOME（云电脑是 %APPDATA%dsh-desktopharness，不是 ~/.dsh）
+    const dataRoot = resolve(backupsDir, '..', '..', '..');
+    const dshHome = resolve(dataRoot, '..', '..');
     const stateFile = api.dataDir('state.json');
     const log = api.log;
     let timer = null;
@@ -73,7 +76,7 @@ export default {
       saveState();
       try {
         const settings = api.settings();
-        const result = await buildBackup({ dataDir: backupsDir, config: api.config(), settings, log });
+        const result = await buildBackup({ dataDir: backupsDir, dataRoot, dshHome, config: api.config(), settings, log });
         let uploaded = null;
         if (s3Ready(settings)) {
           uploaded = await s3Put(settings, result.name, readFileSync(result.file));
@@ -103,7 +106,7 @@ export default {
       state.running = true;
       saveState();
       try {
-        const result = await restorePackage({ file, dataDir: backupsDir, log });
+        const result = await restorePackage({ file, dataDir: backupsDir, dshHome, log });
         state.lastRestore = { at: new Date().toISOString(), name: basename(file), staged: result.staged, core: result.core, attachments: result.attachments };
         log.info?.(`恢复已暂存：${basename(file)}；Core=${result.core?.restored ? '已恢复' : '跳过'}；附件=${result.attachments} 个；重启 DSH 生效`);
         return { ok: true, message: '恢复已暂存。重启 DSH 后生效。', result: state.lastRestore };
