@@ -108,7 +108,7 @@ aurabot-migrate-<stamp>.zip
 | UNIT（`node --test test/unit.test.mjs`） | **19/19 PASS**（ZIP 往返、备份构建含 memory/session、S3 PUT/List/Prune mock） |
 | MOCK_HOST（`node --test test/module.test.mjs`，Fake API） | **9/9 PASS**（setup、路由、/run 生成备份、/status、/delete） |
 | REAL DSH Runtime | **NOT_RUN**（开发机 DSH 插件空闲时未热加载；装上后看面板是否出现即可确认） |
-| 真实 S3（MinIO/R2） | **NOT_RUN**（只对 mock 验证了 SigV4 请求构造；首次配置请点「测试 S3」） |
+| 真实 S3（Cloudflare R2） | **PASS**（2026-12-04，测试桶 `test-migrate`：PUT/GET/LIST/DELETE + 模块备份上传/下载 **9/9 PASS**；region=`auto`、path-style=true） |
 
 ## 兼容性与边界
 
