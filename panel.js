@@ -4,11 +4,15 @@ const { useState, useEffect } = React
 return function Panel({ settings, save, toast }) {
   const [status, setStatus] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [s3items, setS3items] = useState([])
 
   const load = async () => {
     try { const r = await call('/status'); if (r && r.ok) setStatus(r) } catch (e) { toast?.('读取状态失败：' + e.message) }
   }
-  useEffect(() => { load(); const t = setInterval(load, 15000); return () => clearInterval(t) }, [])
+  const loadS3 = async () => {
+    try { const r = await call('/s3/list'); setS3items(r?.ok ? (r.items || []) : []) } catch { setS3items([]) }
+  }
+  useEffect(() => { load(); loadS3(); const t = setInterval(() => { load(); loadS3() }, 15000); return () => clearInterval(t) }, [])
 
   const run = async () => {
     setBusy(true)
@@ -25,6 +29,11 @@ return function Panel({ settings, save, toast }) {
   }
   const s3test = async () => {
     const r = await call('/s3/test'); toast?.(r.message || (r.ok ? 'S3 正常' : 'S3 失败'))
+  }
+  const restoreS3 = async (key) => {
+    if (!window.confirm('从 S3 恢复 ' + key + '？\n会先下载到本地再走恢复流程。')) return
+    setBusy(true)
+    try { const r = await call('/s3/restore', { key }); toast?.(r.message || '已开始'); await load(); await loadS3() } finally { setBusy(false) }
   }
   const reschedule = async () => { const r = await call('/reschedule'); toast?.(r.ok ? '定时已应用' : '失败'); await load() }
 
@@ -60,6 +69,12 @@ return function Panel({ settings, save, toast }) {
         h(ui.Btn, { onClick: () => del(b.name) }, '删除')
       )) : h(ui.Empty, { icon: '🗂', text: '还没有备份。点「立即备份」生成第一份。' })
     ),
+    (s.s3Enabled ? h(ui.Card, { title: 'S3 备份（' + (s.s3Configured ? '已连接' : '未配置完整') + '）' },
+      s3items.length ? s3items.map((b) => h(ui.Row, { key: b.key },
+        h('span', { className: 'ab-small', style: { flex: 1 } }, b.key + (b.bytes ? '  ·  ' + mb(b.bytes) : '') + (b.at ? '  ·  ' + b.at : '')),
+        h(ui.Btn, { onClick: () => restoreS3(b.key), disabled: busy || st.running || !s.s3Configured }, '从 S3 恢复')
+      )) : h(ui.Empty, { icon: '☁️', text: s.s3Configured ? 'S3 前缀下还没有备份。' : '先在设置里填完 S3 配置。' })
+    ) : null),
     h(ui.Card, { title: '说明' },
       h('p', { className: 'ab-small ab-muted' },
         '备份内容：Aurabot 数据（记忆/聊天记录/配置/模块/媒体）+ Aurabot 工作区的 DSH 会话。' +

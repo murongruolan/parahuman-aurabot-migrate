@@ -26,7 +26,7 @@ Aurabot 自带「备份」已经能打包 `plugins-data/aurabot` 和 Aurabot 工
 | 一键恢复 | Aurabot 数据/会话走官方「下次启动替换」；Core 自动停→备份→替换→修 `data_dir`→重启；附件补缺 |
 | 可选 Core | 检测到 `C:\ParaHuman\experience\memory-core` 才包含；没装自动跳过 |
 | 可选附件 | `~/.dsh/attachments` 可开关 |
-| S3 兼容存储 | 自实现 SigV4，支持 MinIO / Cloudflare R2 / B2 / 阿里云 OSS（S3 兼容）等 |
+| S3 兼容存储 | 自实现 SigV4，支持 MinIO / Cloudflare R2 / B2 / 阿里云 OSS（S3 兼容）等；面板可直接从 S3 下载并恢复 |
 | 定时备份 | 间隔小时可配；用 `setTimeout` 链，不依赖宿主 `api.every` 长回调 |
 | 保留份数 | 本地保留 N 份、S3 保留 N 份，自动清理旧的 |
 | 面板 | 状态、立即备份、恢复/删除、测试 S3、应用定时设置 |

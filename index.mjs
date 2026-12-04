@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, unlinkSync } from '
 import { join, basename } from 'node:path';
 import { buildBackup, listLocalBackups, pruneLocalBackups } from './lib/backup.mjs';
 import { restorePackage } from './lib/restore.mjs';
-import { s3Ready, s3Put, s3List, pruneRemote } from './lib/s3.mjs';
+import { s3Ready, s3Put, s3Get, s3List, pruneRemote } from './lib/s3.mjs';
 
 export default {
   id: 'aurabot-migrate',
@@ -170,6 +170,29 @@ export default {
         const list = await s3List(api.settings(), 5);
         return { ok: true, message: `S3 连接正常，前缀下现有 ${list.length} 个对象（最多列 5 个）`, list };
       } catch (e) { return { ok: false, message: 'S3 连接失败：' + e.message }; }
+    });
+
+    api.route('/s3/list', async () => {
+      if (!s3Ready(api.settings())) return { ok: false, message: 'S3 未配置完整', items: [] };
+      try {
+        const items = (await s3List(api.settings(), 200)).filter((x) => /\.zip$/.test(x.key));
+        return { ok: true, items };
+      } catch (e) { return { ok: false, message: 'S3 列表失败：' + e.message, items: [] }; }
+    });
+
+    api.route('/s3/restore', async (req) => {
+      let body = {};
+      try { body = await api.core.http.body(req); } catch {}
+      if (!s3Ready(api.settings())) return { ok: false, message: 'S3 未配置完整' };
+      const key = String(body?.key || '');
+      const name = basename(key);
+      if (!/^aurabot-migrate-.*\.zip$/.test(name)) return { ok: false, message: '对象名不合法' };
+      try {
+        const buf = await s3Get(api.settings(), key);
+        writeFileSync(join(backupsDir, name), buf);
+        runRestore(name).catch(() => {});
+        return { ok: true, message: '已从 S3 下载并开始恢复；完成后重启 DSH 生效' };
+      } catch (e) { return { ok: false, message: 'S3 下载失败：' + e.message }; }
     });
 
     return { runBackup, runRestore, status: () => state };

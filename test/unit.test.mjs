@@ -119,6 +119,27 @@ const ok = (name, cond, detail = '') => { if (cond) { pass++; console.log('PASS'
   ok('s3 delete calls', deletes.length === 2 && deletes.every((u) => u.startsWith('/b/p/a')), JSON.stringify(deletes));
 }
 
+// 5) S3 下载 + endpoint 带 basePath 的 canonical URI
+{
+  const seen = {};
+  const server = http.createServer((req, res) => {
+    seen.url = req.url;
+    res.writeHead(200, { 'content-type': 'application/zip' });
+    res.end(Buffer.from('payload'));
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const port = server.address().port;
+  const { s3Get } = await import('../lib/s3.mjs');
+  const settings = {
+    s3Enabled: true, s3Endpoint: `http://127.0.0.1:${port}/s3`, s3Region: 'us-east-1', s3Bucket: 'b',
+    s3Prefix: 'p/', s3AccessKey: 'AK', s3SecretKey: 'SK', s3PathStyle: true,
+  };
+  const buf = await s3Get(settings, 'p/x.zip');
+  server.close();
+  ok('s3 get bytes', buf.toString() === 'payload');
+  ok('s3 basePath in URL', seen.url === '/s3/b/p/x.zip', seen.url);
+}
+
 console.log(`\nRESULT: ${pass} pass / ${fail} fail`);
 fs.rmSync(tmp, { recursive: true, force: true });
 process.exit(fail ? 1 : 0);
