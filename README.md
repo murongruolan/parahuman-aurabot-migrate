@@ -1,0 +1,132 @@
+# parahuman-aurabot-migrate
+
+给 [Aurabot](https://github.com/aureth-labs/dsh-aurabot-qq) 用的一键**备份 / 恢复 / 迁移**用户模块。
+
+不依赖 ParaHuman 系列模块：普通 Aurabot 用户装上就能用；如果装了 ParaHuman Memory Core，会自动把她的长期记忆库一起备份。
+
+> 版本：0.1.0 · 模块 API：1 · 适用：Aurabot 1.2.x
+
+---
+
+## 为什么需要它
+
+Aurabot 自带「备份」已经能打包 `plugins-data/aurabot` 和 Aurabot 工作区的 DSH 会话。但换机器/迁移时还缺三样：
+
+1. **ParaHuman Memory Core 的数据库**（长期记忆，不在 `plugins-data` 里）
+2. **DSH 全局附件**（`~/.dsh/attachments`，主人发过的图片）
+3. **定时 + 云端留存**（S3 兼容存储、保留最近 N 份）
+
+这个模块在自带备份的基础上补齐这些，并且把「恢复」也做成一键流程。
+
+## 功能
+
+| 功能 | 说明 |
+|---|---|
+| 一键备份 | Aurabot 数据全量 + Aurabot 工作区 DSH 会话；`memory.sqlite` 用 `VACUUM INTO` 做一致性快照，不带半截 WAL |
+| 一键恢复 | Aurabot 数据/会话走官方「下次启动替换」；Core 自动停→备份→替换→修 `data_dir`→重启；附件补缺 |
+| 可选 Core | 检测到 `C:\ParaHuman\experience\memory-core` 才包含；没装自动跳过 |
+| 可选附件 | `~/.dsh/attachments` 可开关 |
+| S3 兼容存储 | 自实现 SigV4，支持 MinIO / Cloudflare R2 / B2 / 阿里云 OSS（S3 兼容）等 |
+| 定时备份 | 间隔小时可配；用 `setTimeout` 链，不依赖宿主 `api.every` 长回调 |
+| 保留份数 | 本地保留 N 份、S3 保留 N 份，自动清理旧的 |
+| 面板 | 状态、立即备份、恢复/删除、测试 S3、应用定时设置 |
+
+## 安装
+
+把仓库根目录整个复制到 Aurabot 的用户模块目录：
+
+```powershell
+# 方式一：git clone 到 modules 下
+cd "$env:USERPROFILE\.dsh\plugins-data\aurabot\modules"
+git clone https://github.com/murongruolan/parahuman-aurabot-migrate.git
+
+# 方式二：下载 zip 解压成 modules\parahuman-aurabot-migrate
+```
+
+Aurabot 几秒内热加载，面板「扩展」页出现「迁移与备份」。改设置不用重启。
+
+## 使用
+
+### 备份
+
+面板「迁移与备份」→「立即备份」。产物在：
+
+```
+%USERPROFILE%\.dsh\plugins-data\aurabot\modules-data\aurabot-migrate\aurabot-migrate-<时间戳>.zip
+```
+
+包结构：
+
+```
+aurabot-migrate-<stamp>.zip
+├── aurabot-backup-<stamp>.zip     ← Aurabot 官方格式：data/ + dsh-sessions/ + aurabot-backup.json
+├── extras/core/data/memory-core.sqlite
+├── extras/core/config/config.json
+├── extras/dsh-attachments/…
+└── migrate-manifest.json
+```
+
+### 恢复
+
+面板选一个备份 →「恢复」：
+
+1. Aurabot 数据/会话：调用官方 `stageRestore`，暂存到 `.restore/`，**重启 DSH 后生效**；
+2. Core：停 `memorycore.exe` → 备份旧库到 `backup/pre-migrate-*` → 替换 → 修 `data_dir` → 重启 Core；
+3. 附件：缺失的补进 `.dsh\attachments\`（已有不覆盖）。
+
+恢复完**重启 DSH**。
+
+### 设置
+
+| 设置 | 默认 | 说明 |
+|---|---|---|
+| 定时备份 | 关 | 打开后按间隔自动备份 |
+| 备份间隔（小时） | 24 | 1–720 |
+| 本地保留份数 | 7 | 只删本模块生成的 `aurabot-migrate-*.zip` |
+| S3 保留份数 | 30 | 开启 S3 后生效 |
+| 包含 ParaHuman Core | 开 | 检测到才包含 |
+| 包含 DSH 全局附件 | 开 | 体积可能较大 |
+| 启用 S3 兼容存储 | 关 | 见下 |
+| S3 Endpoint | — | 如 `https://s3.example.com`、`http://127.0.0.1:9000` |
+| S3 Region | `us-east-1` | R2 可填 `auto` |
+| Bucket / 对象前缀 | — / `aurabot-backups/` | |
+| Path-style | 开 | MinIO/多数兼容存储用开 |
+| Access Key / Secret Key | — | 密码字段，不回显 |
+
+改完定时设置后点面板「应用定时设置」立即生效。
+
+## 安全
+
+- 备份含 **API Key、B站 Cookie、connector token**（`config.json` 与 `modules-data` 内）。
+- 只放本机或你自己的 S3；不要上传公共网盘、不要提交 Git。
+- S3 凭据保存在 Aurabot 的模块设置里（本机 `config.json`），面板密码字段不回显。
+
+## 测试状态（如实）
+
+| 层级 | 结果 |
+|---|---|
+| UNIT（`node --test test/unit.test.mjs`） | **19/19 PASS**（ZIP 往返、备份构建含 memory/session、S3 PUT/List/Prune mock） |
+| MOCK_HOST（`node --test test/module.test.mjs`，Fake API） | **9/9 PASS**（setup、路由、/run 生成备份、/status、/delete） |
+| REAL DSH Runtime | **NOT_RUN**（开发机 DSH 插件空闲时未热加载；装上后看面板是否出现即可确认） |
+| 真实 S3（MinIO/R2） | **NOT_RUN**（只对 mock 验证了 SigV4 请求构造；首次配置请点「测试 S3」） |
+
+## 兼容性与边界
+
+- 依赖 Aurabot 的模块 API 1（`api.route` / `api.settings` / `api.dataDir` / `api.onDispose`）。
+- 恢复 Aurabot 数据用的是 Aurabot 自带 `backup.js` 的 `stageRestore`；Aurabot 大版本升级后如果备份格式变了，需要同步更新。
+- 只备份 Aurabot 工作区（`config.workspaceDir` 或默认 `~/Aurabot/qq-chats`）的 DSH 会话；其它工作区的会话不在范围。
+- 不迁移：NapCat/QQ 登录态、B站扫码登录、DSH 模型 provider 配置（这些必须在新机器现场配置）。
+
+## 开发
+
+```powershell
+# 单元测试
+node --test test/unit.test.mjs
+
+# 模块级（Fake API）
+node --test test/module.test.mjs
+```
+
+## License
+
+MIT

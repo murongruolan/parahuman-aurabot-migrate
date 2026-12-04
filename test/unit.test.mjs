@@ -1,0 +1,124 @@
+// 模块单元测试：zip 往返 / 备份构建 / S3 请求构造
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import http from 'node:http';
+import { DatabaseSync } from 'node:sqlite';
+import { createZip, readZip } from '../lib/zip.mjs';
+import { sessionDirName } from '../lib/paths.mjs';
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aurabot-migrate-test-'));
+let pass = 0, fail = 0;
+const ok = (name, cond, detail = '') => { if (cond) { pass++; console.log('PASS', name, detail); } else { fail++; console.log('FAIL', name, detail); } };
+
+// 1) ZIP 往返
+{
+  const z = createZip([
+    { name: 'a.txt', data: Buffer.from('hello') },
+    { name: 'dir/b.bin', data: Buffer.from([0, 1, 2, 255]) },
+    { name: 'empty.txt', data: Buffer.alloc(0) },
+  ]);
+  const m = readZip(z);
+  ok('zip roundtrip', m.get('a.txt').toString() === 'hello' && m.get('dir/b.bin').length === 4 && m.get('empty.txt').length === 0);
+}
+
+// 2) 备份构建（临时 DSH_HOME）
+{
+  const dsh = path.join(tmp, 'dsh');
+  const dataRoot = path.join(dsh, 'plugins-data', 'aurabot');
+  fs.mkdirSync(path.join(dataRoot, 'chatlog'), { recursive: true });
+  fs.mkdirSync(path.join(dataRoot, 'imagegen'), { recursive: true });
+  fs.mkdirSync(path.join(dataRoot, 'modules', 'demo'), { recursive: true });
+  fs.writeFileSync(path.join(dataRoot, 'config.json'), JSON.stringify({ workspaceDir: 'C:\\Users\\x\\Aurabot\\qq-chats' }));
+  fs.writeFileSync(path.join(dataRoot, 'chatlog', '2026-12-04.jsonl'), '{"t":1,"text":"hi"}\n');
+  fs.writeFileSync(path.join(dataRoot, 'imagegen', 'a.png'), Buffer.from([1, 2, 3]));
+  fs.writeFileSync(path.join(dataRoot, 'modules', 'demo', 'index.mjs'), 'export default {}');
+  const db = new DatabaseSync(path.join(dataRoot, 'memory.sqlite'));
+  db.exec("CREATE TABLE items(id TEXT PRIMARY KEY, json TEXT); INSERT INTO items VALUES('1','{\"text\":\"x\"}'); CREATE TABLE kv(key TEXT PRIMARY KEY, json TEXT); INSERT INTO kv VALUES('profiles','{\"2843467603\":{\"text\":\"hi\"}}'); CREATE TABLE meta(key TEXT PRIMARY KEY, json TEXT); INSERT INTO meta VALUES('items:order','[\"1\"]');");
+  db.close();
+
+  const ws = 'C:\\Users\\x\\Aurabot\\qq-chats';
+  const sessRoot = path.join(dsh, 'sessions', sessionDirName(ws));
+  fs.mkdirSync(path.join(sessRoot, 'session-abc'), { recursive: true });
+  fs.writeFileSync(path.join(sessRoot, 'session-abc', 'session.v4.jsonl.zstd'), Buffer.from('dummy-zstd'));
+
+  process.env.DSH_HOME = dsh;
+  const { buildBackup } = await import('../lib/backup.mjs');
+  const backupDir = path.join(tmp, 'backups');
+  fs.mkdirSync(backupDir, { recursive: true });
+  const res = await buildBackup({
+    dataDir: backupDir,
+    config: { workspaceDir: ws },
+    settings: { includeCore: false, includeAttachments: false },
+    log: console,
+  });
+  ok('backup file created', fs.existsSync(res.file), res.name);
+  const outer = readZip(fs.readFileSync(res.file));
+  ok('outer has inner', [...outer.keys()].some((k) => /^aurabot-backup-.*\.zip$/.test(k)));
+  ok('outer has manifest', outer.has('migrate-manifest.json'));
+  ok('outer no extras (core off)', ![...outer.keys()].some((k) => k.startsWith('extras/core/')));
+  const innerName = [...outer.keys()].find((k) => /^aurabot-backup-.*\.zip$/.test(k));
+  const inner = readZip(outer.get(innerName));
+  ok('inner data/config.json', inner.has('data/config.json'));
+  ok('inner data/chatlog', inner.has('data/chatlog/2026-12-04.jsonl'));
+  ok('inner data/imagegen', inner.has('data/imagegen/a.png'));
+  ok('inner data/memory.sqlite', inner.has('data/memory.sqlite'));
+  ok('inner session', inner.has('dsh-sessions/session-abc/session.v4.jsonl.zstd'));
+  ok('inner manifest', inner.has('aurabot-backup.json'));
+  const mem = new DatabaseSync(path.join(tmp, 'mem-check.sqlite'));
+  mem.close();
+}
+
+// 3) S3 请求构造（本地 HTTP 假服务器）
+{
+  const seen = {};
+  const server = http.createServer((req, res) => {
+    seen.method = req.method; seen.url = req.url; seen.auth = req.headers.authorization || ''; seen.host = req.headers.host;
+    let n = 0; req.on('data', (c) => n += c.length); req.on('end', () => { seen.bodyBytes = n; res.writeHead(200); res.end(''); });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const port = server.address().port;
+  const { s3Put } = await import('../lib/s3.mjs');
+  const settings = {
+    s3Enabled: true, s3Endpoint: `http://127.0.0.1:${port}`, s3Region: 'us-east-1', s3Bucket: 'b',
+    s3Prefix: 'p/', s3AccessKey: 'AK', s3SecretKey: 'SK', s3PathStyle: true,
+  };
+  await s3Put(settings, 'x.zip', Buffer.from('data'));
+  server.close();
+  ok('s3 method PUT', seen.method === 'PUT');
+  ok('s3 path bucket', seen.url.startsWith('/b/p/x.zip'), seen.url);
+  ok('s3 auth header', /^AWS4-HMAC-SHA256 Credential=AK\//.test(seen.auth), seen.auth.slice(0, 60));
+  ok('s3 body sent', seen.bodyBytes === 4);
+}
+
+// 4) S3 列表 + 保留删除
+{
+  const deletes = [];
+  const xml = '<ListBucketResult>' +
+    ['2026-12-04T10:00:00Z', '2026-12-03T10:00:00Z', '2026-12-02T10:00:00Z'].map((d, i) =>
+      `<Contents><Key>p/a${i}.zip</Key><LastModified>${d}</LastModified></Contents>`).join('') +
+    '</ListBucketResult>';
+  const server = http.createServer((req, res) => {
+    if (req.method === 'GET') { res.writeHead(200, { 'content-type': 'application/xml' }); res.end(xml); }
+    else if (req.method === 'DELETE') { deletes.push(req.url); res.writeHead(204); res.end(); }
+    else { res.writeHead(405); res.end(); }
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const port = server.address().port;
+  const { s3List, pruneRemote } = await import('../lib/s3.mjs');
+  const settings = {
+    s3Enabled: true, s3Endpoint: `http://127.0.0.1:${port}`, s3Region: 'us-east-1', s3Bucket: 'b',
+    s3Prefix: 'p/', s3AccessKey: 'AK', s3SecretKey: 'SK', s3PathStyle: true,
+  };
+  const list = await s3List(settings);
+  ok('s3 list parses 3', list.length === 3, JSON.stringify(list.map((x) => x.key)));
+  ok('s3 list sorted desc', list[0].key === 'p/a0.zip');
+  const pruned = await pruneRemote(settings, 1);
+  server.close();
+  ok('s3 prune removed 2', pruned.removed === 2, JSON.stringify(pruned));
+  ok('s3 delete calls', deletes.length === 2 && deletes.every((u) => u.startsWith('/b/p/a')), JSON.stringify(deletes));
+}
+
+console.log(`\nRESULT: ${pass} pass / ${fail} fail`);
+fs.rmSync(tmp, { recursive: true, force: true });
+process.exit(fail ? 1 : 0);
