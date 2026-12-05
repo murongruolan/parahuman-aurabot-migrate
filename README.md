@@ -4,9 +4,15 @@
 
 不依赖 ParaHuman 系列模块：普通 Aurabot 用户装上就能用；如果装了 ParaHuman Memory Core，会自动把她的长期记忆库一起备份。
 
-> 版本：0.1.1 · 模块 API：1 · 适用：Aurabot 1.2.x
+> 版本：0.1.2 · 模块 API：1 · 适用：Aurabot 1.2.x
 
 ## 更新日志
+
+### 0.1.2
+- **ENOSPC 兜底**：备份前检查磁盘可用空间（`statfsSync`），不足时给出明确提示，不再写到一半报 `no space left on device`。
+- 每次备份前/失败后自动清理 `build-*` 临时目录，避免半成品占用空间。
+- 面板新增「刷新」按钮；显示实际备份目录。
+- 实测全量 106 MB 备份约 4 秒完成，临时目录无残留。
 
 ### 0.1.1
 - **修复大备份 `Failed to allocate memory`**：ZIP 改为流式写盘（`writeZipFile`），S3 改为流式上传（`s3PutFile`）；不再把所有文件读进内存。实测全量备份 106 MB 时进程 RSS 约 71 MB、堆 6 MB。

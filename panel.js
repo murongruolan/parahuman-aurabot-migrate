@@ -13,6 +13,7 @@ return function Panel({ settings, save, toast }) {
     try { const r = await call('/s3/list'); setS3items(r?.ok ? (r.items || []) : []) } catch { setS3items([]) }
   }
   useEffect(() => { load(); loadS3(); const t = setInterval(() => { load(); loadS3() }, 15000); return () => clearInterval(t) }, [])
+  const refresh = async () => { await load(); await loadS3(); toast?.('已刷新') }
 
   const run = async () => {
     setBusy(true)
@@ -51,6 +52,7 @@ return function Panel({ settings, save, toast }) {
       ),
       h(ui.Row, null,
         h(ui.Btn, { onClick: run, disabled: busy || st.running }, '立即备份'),
+        h(ui.Btn, { onClick: refresh }, '刷新'),
         h(ui.Btn, { onClick: reschedule }, '应用定时设置'),
         (s.s3Enabled ? h(ui.Btn, { onClick: s3test }, '测试 S3') : null)
       ),
@@ -60,7 +62,8 @@ return function Panel({ settings, save, toast }) {
         (st.last.core ? ' · 含 Core' : '') + (st.last.attachments ? ' · 含附件' : '') +
         (st.last.uploaded ? ' · 已上传 S3' : '')
       ) : null,
-      st.lastRestore ? h('p', { className: 'ab-small ab-muted' }, '最近恢复：' + st.lastRestore.name + ' @ ' + fmt(st.lastRestore.at) + '（重启 DSH 生效）') : null
+      st.lastRestore ? h('p', { className: 'ab-small ab-muted' }, '最近恢复：' + st.lastRestore.name + ' @ ' + fmt(st.lastRestore.at) + '（重启 DSH 生效）') : null,
+      status?.backupDir ? h('p', { className: 'ab-small ab-muted' }, '备份目录：' + status.backupDir) : null
     ),
     h(ui.Card, { title: '本地备份（保留最近 ' + (s.keepLocal || 7) + ' 份）' },
       backups.length ? backups.map((b) => h(ui.Row, { key: b.name },

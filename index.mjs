@@ -2,14 +2,14 @@
 // 不依赖 ParaHuman 模块：Core/附件自动检测，没有就跳过。
 import { existsSync, mkdirSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs';
 import { join, basename, resolve } from 'node:path';
-import { buildBackup, listLocalBackups, pruneLocalBackups } from './lib/backup.mjs';
+import { buildBackup, cleanupBuildDirs, listLocalBackups, pruneLocalBackups } from './lib/backup.mjs';
 import { restorePackage } from './lib/restore.mjs';
 import { s3Ready, s3PutFile, s3Get, s3List, pruneRemote } from './lib/s3.mjs';
 
 export default {
   id: 'aurabot-migrate',
   name: '迁移与备份',
-  version: '0.1.1',
+  version: '0.1.2',
   api: 1,
   description: '一键备份/恢复 Aurabot 数据与 DSH 会话；可选包含 Core 记忆和 DSH 附件，支持 S3 兼容存储、定时备份与保留最新 N 份。',
   defaults: {
@@ -94,6 +94,7 @@ export default {
       } finally {
         job = null;
         state.running = false;
+        cleanupBuildDirs(backupsDir);
         saveState();
       }
     }
@@ -139,6 +140,7 @@ export default {
       state,
       settings: safeSettings(),
       backups: listLocalBackups(backupsDir),
+      backupDir: backupsDir,
       s3: { enabled: Boolean(api.settings().s3Enabled), configured: s3Ready(api.settings()) },
     }));
 
