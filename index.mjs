@@ -9,7 +9,7 @@ import { s3Ready, s3PutFile, s3Get, s3List, pruneRemote } from './lib/s3.mjs';
 export default {
   id: 'aurabot-migrate',
   name: '迁移与备份',
-  version: '0.1.4',
+  version: '0.1.5',
   api: 1,
   description: '一键备份/恢复 Aurabot 数据与 DSH 会话；可选包含 Core 记忆和 DSH 附件，支持 S3 兼容存储、定时备份与保留最新 N 份。',
   defaults: {
@@ -55,9 +55,11 @@ export default {
     let timer = null;
     let job = null;
     let state = { last: null, lastError: '', nextAt: null, running: false };
+    let lastProgressSave = 0;
 
     try { if (existsSync(stateFile)) state = { ...state, ...JSON.parse(readFileSync(stateFile, 'utf8')) }; } catch {}
     const saveState = () => { try { writeFileSync(stateFile, JSON.stringify(state, null, 2)); } catch (e) { log.warn?.('state 写入失败：' + e.message); } };
+    const setProgress = (p) => { state.progress = p ? { ...p, at: Date.now() } : null; const now = Date.now(); if (!p || now - lastProgressSave > 500) { lastProgressSave = now; saveState(); } };
 
     const safeSettings = () => {
       const s = api.settings();
@@ -76,18 +78,21 @@ export default {
       saveState();
       try {
         const settings = api.settings();
-        const result = await buildBackup({ dataDir: backupsDir, dataRoot, dshHome, config: api.config(), settings, log });
+        setProgress({ phase: 'prepare', percent: 0 });
+        const result = await buildBackup({ dataDir: backupsDir, dataRoot, dshHome, config: api.config(), settings, log, onProgress: (p) => setProgress({ ...p, percent: p.total ? Math.round(p.current / p.total * 100) : 0 }) });
         let uploaded = null;
         if (s3Ready(settings)) {
-          uploaded = await s3PutFile(settings, result.name, result.file);
+          uploaded = await s3PutFile(settings, result.name, result.file, 'application/zip', (sent, total) => setProgress({ phase: 'upload', sent, total, percent: total ? Math.round(sent / total * 100) : 0 }));
           const pruned = await pruneRemote(settings, settings.keepRemote);
           state.remote = pruned;
         }
         const removedLocal = pruneLocalBackups(backupsDir, settings.keepLocal);
+        setProgress(null);
         state.last = { at: new Date().toISOString(), name: result.name, bytes: result.bytes, files: result.files, sessions: result.sessions, core: result.core, attachments: result.attachments, uploaded, removedLocal, trigger };
         log.info?.(`备份完成：${result.name}（${(result.bytes / 1024 / 1024).toFixed(1)} MB，${result.files} 文件，${result.sessions} 会话${result.core ? '，含 Core' : ''}${result.attachments ? '，含附件' : ''}）`);
         return { ok: true, result: state.last };
       } catch (error) {
+        setProgress(null);
         state.lastError = String(error?.message || error).slice(0, 300);
         log.error?.('备份失败：' + state.lastError);
         return { ok: false, message: state.lastError };

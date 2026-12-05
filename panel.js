@@ -12,7 +12,7 @@ return function Panel({ settings, save, toast }) {
   const loadS3 = async () => {
     try { const r = await call('/s3/list'); setS3items(r?.ok ? (r.items || []) : []) } catch { setS3items([]) }
   }
-  useEffect(() => { load(); loadS3(); const t = setInterval(() => { load(); loadS3() }, 15000); return () => clearInterval(t) }, [])
+  useEffect(() => { load(); loadS3(); const t = setInterval(() => { load(); loadS3() }, 2000); return () => clearInterval(t) }, [])
   const refresh = async () => { await load(); await loadS3(); toast?.('已刷新') }
 
   const run = async () => {
@@ -43,6 +43,8 @@ return function Panel({ settings, save, toast }) {
   const backups = status?.backups || []
   const fmt = (n) => n ? new Date(n).toLocaleString() : '—'
   const mb = (n) => (n / 1024 / 1024).toFixed(1) + ' MB'
+  const p = st.progress
+  const progressText = p ? (p.phase === 'upload' ? '上传 ' + (p.percent || 0) + '%' + (p.total ? ' · ' + mb(p.sent || 0) + ' / ' + mb(p.total) : '') : p.phase === 'prepare' ? '准备中…' : '打包 ' + (p.current || 0) + '/' + (p.total || 0) + ' · ' + (p.percent || 0) + '%') : null
 
   return h('div', null,
     h(ui.Card, { title: '迁移与备份' },
@@ -56,6 +58,8 @@ return function Panel({ settings, save, toast }) {
         h(ui.Btn, { onClick: reschedule }, '应用定时设置'),
         (s.s3Enabled ? h(ui.Btn, { onClick: s3test }, '测试 S3') : null)
       ),
+      progressText ? h('p', { className: 'ab-small' }, '进度：' + progressText) : null,
+      progressText ? h('div', { style: { height: '6px', background: '#eee', borderRadius: '3px', overflow: 'hidden', margin: '4px 0 8px' } }, h('div', { style: { height: '6px', width: (p.percent || 0) + '%', background: '#4a90e2', transition: 'width .3s' } })) : null,
       st.lastError ? h('p', { className: 'ab-small', style: { color: '#c00' } }, '最近错误：' + st.lastError) : null,
       st.last ? h('p', { className: 'ab-small ab-muted' },
         '最近备份：' + st.last.name + ' · ' + mb(st.last.bytes) + ' · ' + st.last.sessions + ' 会话' +

@@ -4,9 +4,14 @@
 
 不依赖 ParaHuman 系列模块：普通 Aurabot 用户装上就能用；如果装了 ParaHuman Memory Core，会自动把她的长期记忆库一起备份。
 
-> 版本：0.1.4 · 模块 API：1 · 适用：Aurabot 1.2.x
+> 版本：0.1.5 · 模块 API：1 · 适用：Aurabot 1.2.x
 
 ## 更新日志
+
+### 0.1.5
+- **进度显示**：备份打包按文件数（当前/总数）、S3 上传按字节百分比；面板每 2 秒刷新并显示进度条。
+-  支持 onProgress； 通过 Transform 统计已上传字节。
+- unit **29/29**。
 
 ### 0.1.4
 - 修复 0.1.3 的 S3 上传调用仍引用旧 `s3Put`，导致 `s3Put is not defined`；改为 `s3PutFile` 流式上传。

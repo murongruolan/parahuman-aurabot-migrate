@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
-import { createZip, readZip, listZipEntries, extractZipEntryToFile } from '../lib/zip.mjs';
+import { createZip, readZip, listZipEntries, extractZipEntryToFile, writeZipFile } from '../lib/zip.mjs';
 import { sessionDirName } from '../lib/paths.mjs';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aurabot-migrate-test-'));
@@ -156,11 +156,13 @@ const ok = (name, cond, detail = '') => { if (cond) { pass++; console.log('PASS'
     s3Enabled: true, s3Endpoint: `http://127.0.0.1:${port}`, s3Region: 'us-east-1', s3Bucket: 'b',
     s3Prefix: 'p/', s3AccessKey: 'AK', s3SecretKey: 'SK', s3PathStyle: true,
   };
-  await s3PutFile(settings, 'big.zip', file);
+  let uploadProgress = [];
+  await s3PutFile(settings, 'big.zip', file, 'application/zip', (sent, total) => uploadProgress.push([sent, total]));
   server.close();
   ok('s3PutFile content-length', seen.len === 300 * 1024, String(seen.len));
   ok('s3PutFile bytes streamed', seen.bytes === 300 * 1024, String(seen.bytes));
   ok('s3PutFile path', seen.url === '/b/p/big.zip', seen.url);
+  ok('s3PutFile progress final', uploadProgress.length > 0 && uploadProgress.at(-1)[0] === 300 * 1024 && uploadProgress.at(-1)[1] === 300 * 1024, JSON.stringify(uploadProgress.at(-1)));
 }
 
 // 7) 流式列目录/单条解压
@@ -180,6 +182,14 @@ const ok = (name, cond, detail = '') => { if (cond) { pass++; console.log('PASS'
   const entryB = es.find((e) => e.name === 'dir/b.bin');
   extractZipEntryToFile(zfile, entryB, outB);
   ok('extract dir/b.bin', Buffer.compare(fs.readFileSync(outB), Buffer.from([9, 8, 7])) === 0);
+}
+
+// 8) writeZipFile 进度
+{
+  const f = path.join(tmp, 'progress.zip');
+  const prog = [];
+  writeZipFile(f, [{ name: 'a', data: Buffer.from('a') }, { name: 'b', data: Buffer.from('bb') }], (p) => prog.push(p));
+  ok('writeZipFile progress', prog.length === 2 && prog.at(-1).current === 2 && prog.at(-1).total === 2, JSON.stringify(prog.at(-1)));
 }
 
 console.log(`\nRESULT: ${pass} pass / ${fail} fail`);
