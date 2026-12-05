@@ -14,6 +14,7 @@ return function Panel({ settings, save, toast }) {
   }
   useEffect(() => { load(); loadS3(); const t = setInterval(() => { load(); loadS3() }, 2000); return () => clearInterval(t) }, [])
   const refresh = async () => { await load(); await loadS3(); toast?.('已刷新') }
+  const ackRestore = async () => { const r = await call('/restore/ack'); toast?.(r.message || 'ok'); await load() }
 
   const run = async () => {
     setBusy(true)
@@ -44,7 +45,7 @@ return function Panel({ settings, save, toast }) {
   const fmt = (n) => n ? new Date(n).toLocaleString() : '—'
   const mb = (n) => (n / 1024 / 1024).toFixed(1) + ' MB'
   const p = st.progress
-  const progressText = p ? (p.phase === 'upload' ? '上传 ' + (p.percent || 0) + '%' + (p.total ? ' · ' + mb(p.sent || 0) + ' / ' + mb(p.total) : '') : p.phase === 's3-download' ? '下载 ' + (p.percent || 0) + '%' + (p.total ? ' · ' + mb(p.sent || 0) + ' / ' + mb(p.total) : '') : p.phase === 'restore' ? '恢复中…' : p.phase === 'prepare' ? '准备中…' : '打包 ' + (p.current || 0) + '/' + (p.total || 0) + ' · ' + (p.percent || 0) + '%') : null
+  const progressText = p ? (p.phase === 'upload' ? '上传 ' + (p.percent || 0) + '%' + (p.total ? ' · ' + mb(p.sent || 0) + ' / ' + mb(p.total) : '') : p.phase === 's3-download' ? '下载 ' + (p.percent || 0) + '%' + (p.total ? ' · ' + mb(p.sent || 0) + ' / ' + mb(p.total) : '') : p.phase === 'restore' ? (p.step === 'stage' ? '暂存 Aurabot 数据/会话…' : p.step === 'core' ? '恢复 Core…' : p.step === 'attachments' ? '恢复附件 ' + (p.current || 0) + '/' + (p.total || 0) : '解包 ' + (p.current || 0) + '/' + (p.total || 0) + ' · ' + (p.percent || 0) + '%') : p.phase === 'prepare' ? '准备中…' : '打包 ' + (p.current || 0) + '/' + (p.total || 0) + ' · ' + (p.percent || 0) + '%') : null
 
   return h('div', null,
     h(ui.Card, { title: '迁移与备份' },
@@ -69,6 +70,10 @@ return function Panel({ settings, save, toast }) {
       st.lastRestore ? h('p', { className: 'ab-small ab-muted' }, '最近恢复：' + st.lastRestore.name + ' @ ' + fmt(st.lastRestore.at) + '（重启 DSH 生效）') : null,
       status?.backupDir ? h('p', { className: 'ab-small ab-muted' }, '备份目录：' + status.backupDir) : null
     ),
+    (st.lastRestore && st.lastRestore.restartRequired ? h(ui.Card, { title: '需要重启 DSH' },
+      h('p', { className: 'ab-small', style: { color: '#c00' } }, '恢复已完成：Aurabot 数据/会话和 Core/附件已就位。请完全退出并重新启动 DSH 客户端后生效。'),
+      h(ui.Btn, { onClick: ackRestore }, '我知道了')
+    ) : null),
     h(ui.Card, { title: '本地备份（保留最近 ' + (s.keepLocal || 7) + ' 份）' },
       backups.length ? backups.map((b) => h(ui.Row, { key: b.name },
         h('span', { className: 'ab-small', style: { flex: 1 } }, b.name + '  ·  ' + mb(b.bytes) + '  ·  ' + fmt(b.at)),

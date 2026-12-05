@@ -9,7 +9,7 @@ import { s3Ready, s3PutFile, s3GetFile, s3List, pruneRemote } from './lib/s3.mjs
 export default {
   id: 'aurabot-migrate',
   name: '迁移与备份',
-  version: '0.1.6',
+  version: '0.1.7',
   api: 1,
   description: '一键备份/恢复 Aurabot 数据与 DSH 会话；可选包含 Core 记忆和 DSH 附件，支持 S3 兼容存储、定时备份与保留最新 N 份。',
   defaults: {
@@ -143,10 +143,10 @@ export default {
       }
       try {
         setProgress({ phase: 'restore', percent: 0 });
-        const result = await restorePackage({ file, dataDir: backupsDir, dshHome, log });
-        state.lastRestore = { at: new Date().toISOString(), name: displayName, staged: result.staged, core: result.core, attachments: result.attachments };
-        log.info?.(`恢复已暂存：${displayName}；Core=${result.core?.restored ? '已恢复' : '跳过'}；附件=${result.attachments} 个；重启 DSH 生效`);
-        return { ok: true, message: '恢复已暂存。重启 DSH 后生效。', result: state.lastRestore };
+        const result = await restorePackage({ file, dataDir: backupsDir, dshHome, log, onProgress: (p) => setProgress({ phase: 'restore', ...p, percent: p.total ? Math.round(p.current / p.total * 100) : 0 }) });
+        state.lastRestore = { at: new Date().toISOString(), name: displayName, staged: result.staged, core: result.core, attachments: result.attachments, restartRequired: true };
+        log.info?.(`恢复完成：${displayName}；Core=${result.core?.restored ? '已恢复' : '跳过'}；附件=${result.attachments} 个；请重启 DSH 客户端生效`);
+        return { ok: true, message: '恢复完成，请重启 DSH 客户端后生效。', result: state.lastRestore };
       } catch (error) {
         state.lastError = String(error?.message || error).slice(0, 300);
         log.error?.('恢复失败：' + state.lastError);
@@ -193,6 +193,12 @@ export default {
       if (!body?.name) return { ok: false, message: '缺少备份文件名' };
       runRestore(body.name).catch(() => {});
       return { ok: true, message: '恢复已开始，稍后刷新状态；完成后重启 DSH 生效' };
+    });
+
+    api.route('/restore/ack', async () => {
+      if (state.lastRestore) state.lastRestore.restartRequired = false;
+      saveState();
+      return { ok: true, message: '已确认，重启提醒已关闭' };
     });
 
     api.route('/delete', async (req) => {

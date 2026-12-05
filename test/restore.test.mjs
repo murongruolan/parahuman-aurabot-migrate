@@ -58,11 +58,13 @@ fs.mkdirSync(dstDsh, { recursive: true });
 const restoreData = path.join(tmp, 'restore-data');
 fs.mkdirSync(restoreData, { recursive: true });
 
+const progress = [];
 const res = await restorePackage({
   file: built.file,
   dataDir: restoreData,
   dshHome: dstDsh,
   log: console,
+  onProgress: (p) => progress.push(p),
 });
 ok('restore ok', res.ok === true);
 ok('stage called', res.staged?.ok === true, JSON.stringify(res.staged));
@@ -70,6 +72,7 @@ ok('inner staged file exists', fs.existsSync(marker));
 ok('attachment restored', fs.existsSync(path.join(dstDsh, 'attachments', 'v1', 'objects', 'aa', 'one.png')));
 ok('core skipped', res.core?.skipped === true, JSON.stringify(res.core));
 ok('no temp dir left', fs.readdirSync(restoreData).every((n) => !n.startsWith('restore-tmp-')));
+ok('restore progress steps', ['unpack', 'stage', 'attachments'].every((s) => progress.some((p) => p.step === s)), JSON.stringify(progress.slice(0, 4)));
 
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`\nRESULT: ${pass} pass / ${fail} fail`);
