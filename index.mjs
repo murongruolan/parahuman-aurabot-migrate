@@ -9,7 +9,7 @@ import { s3Ready, s3PutFile, s3Get, s3List, pruneRemote } from './lib/s3.mjs';
 export default {
   id: 'aurabot-migrate',
   name: '迁移与备份',
-  version: '0.1.2',
+  version: '0.1.3',
   api: 1,
   description: '一键备份/恢复 Aurabot 数据与 DSH 会话；可选包含 Core 记忆和 DSH 附件，支持 S3 兼容存储、定时备份与保留最新 N 份。',
   defaults: {

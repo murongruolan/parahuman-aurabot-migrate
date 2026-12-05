@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
-import { createZip, readZip } from '../lib/zip.mjs';
+import { createZip, readZip, listZipEntries, extractZipEntryToFile } from '../lib/zip.mjs';
 import { sessionDirName } from '../lib/paths.mjs';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aurabot-migrate-test-'));
@@ -161,6 +161,25 @@ const ok = (name, cond, detail = '') => { if (cond) { pass++; console.log('PASS'
   ok('s3PutFile content-length', seen.len === 300 * 1024, String(seen.len));
   ok('s3PutFile bytes streamed', seen.bytes === 300 * 1024, String(seen.bytes));
   ok('s3PutFile path', seen.url === '/b/p/big.zip', seen.url);
+}
+
+// 7) 流式列目录/单条解压
+{
+  const zfile = path.join(tmp, 'list.zip');
+  fs.writeFileSync(zfile, createZip([
+    { name: 'a.txt', data: Buffer.from('hello-list') },
+    { name: 'dir/b.bin', data: Buffer.from([9, 8, 7]) },
+  ]));
+  const es = listZipEntries(zfile);
+  ok('listZipEntries count', es.length === 2, es.map((e) => e.name).join(','));
+  const outA = path.join(tmp, 'a.out');
+  const entryA = es.find((e) => e.name === 'a.txt');
+  extractZipEntryToFile(zfile, entryA, outA);
+  ok('extract a.txt', fs.readFileSync(outA, 'utf8') === 'hello-list');
+  const outB = path.join(tmp, 'b.out');
+  const entryB = es.find((e) => e.name === 'dir/b.bin');
+  extractZipEntryToFile(zfile, entryB, outB);
+  ok('extract dir/b.bin', Buffer.compare(fs.readFileSync(outB), Buffer.from([9, 8, 7])) === 0);
 }
 
 console.log(`\nRESULT: ${pass} pass / ${fail} fail`);

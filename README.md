@@ -4,9 +4,15 @@
 
 不依赖 ParaHuman 系列模块：普通 Aurabot 用户装上就能用；如果装了 ParaHuman Memory Core，会自动把她的长期记忆库一起备份。
 
-> 版本：0.1.2 · 模块 API：1 · 适用：Aurabot 1.2.x
+> 版本：0.1.3 · 模块 API：1 · 适用：Aurabot 1.2.x
 
 ## 更新日志
+
+### 0.1.3
+- **恢复也改为流式解包**：`listZipEntries` + `extractZipEntryToFile`，不再把整个备份 zip 读进内存；恢复大包不会再 OOM。
+- 从 S3 恢复：先流式下载到本地，再流式解包；新机器只要填好 S3 配置即可直接拉取恢复，不需要手动下载。
+- 新增 restore 测试（假插件 + 附件恢复 + 临时目录清理）**7/7 PASS**。
+- unit **27/27**、Fake API **9/9**。
 
 ### 0.1.2
 - **ENOSPC 兜底**：备份前检查磁盘可用空间（`statfsSync`），不足时给出明确提示，不再写到一半报 `no space left on device`。
@@ -122,9 +128,10 @@ aurabot-migrate-<stamp>.zip
 
 | 层级 | 结果 |
 |---|---|
-| UNIT（`node --test test/unit.test.mjs`） | **24/24 PASS**（ZIP 往返/流式写、备份构建含 memory/session、S3 PUT/GET/List/Prune/stream mock） |
+| UNIT（`node --test test/unit.test.mjs`） | **27/27 PASS**（ZIP 往返/流式写、备份构建含 memory/session、S3 PUT/GET/List/Prune/stream mock、流式解包） |
 | MOCK_HOST（`node --test test/module.test.mjs`，Fake API） | **9/9 PASS**（setup、路由、/run 生成备份、/status、/delete） |
-| REAL DSH Runtime | **PASS（0.1.0）**：面板已出现「迁移与备份」；0.1.1 流式修复待重载后复测 |
+| RESTORE（`node --test test/restore.test.mjs`，假插件） | **7/7 PASS**（流式解包、stageRestore、附件恢复、临时目录清理） |
+| REAL DSH Runtime | **PASS（0.1.2）**：面板备份成功（78.7 MB，Core 553 events/296 claims、27 会话、SQLite integrity ok）；0.1.3 流式恢复待热重载 |
 | 真实 S3（Cloudflare R2） | **PASS**（2026-12-04，测试桶 `test-migrate`：PUT/GET/LIST/DELETE + 模块备份上传/下载 **9/9 PASS**；region=`auto`、path-style=true） |
 
 ## 兼容性与边界
