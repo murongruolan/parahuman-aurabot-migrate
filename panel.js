@@ -44,7 +44,7 @@ return function Panel({ settings, save, toast }) {
   const fmt = (n) => n ? new Date(n).toLocaleString() : '—'
   const mb = (n) => (n / 1024 / 1024).toFixed(1) + ' MB'
   const p = st.progress
-  const progressText = p ? (p.phase === 'upload' ? '上传 ' + (p.percent || 0) + '%' + (p.total ? ' · ' + mb(p.sent || 0) + ' / ' + mb(p.total) : '') : p.phase === 'prepare' ? '准备中…' : '打包 ' + (p.current || 0) + '/' + (p.total || 0) + ' · ' + (p.percent || 0) + '%') : null
+  const progressText = p ? (p.phase === 'upload' ? '上传 ' + (p.percent || 0) + '%' + (p.total ? ' · ' + mb(p.sent || 0) + ' / ' + mb(p.total) : '') : p.phase === 's3-download' ? '下载 ' + (p.percent || 0) + '%' + (p.total ? ' · ' + mb(p.sent || 0) + ' / ' + mb(p.total) : '') : p.phase === 'restore' ? '恢复中…' : p.phase === 'prepare' ? '准备中…' : '打包 ' + (p.current || 0) + '/' + (p.total || 0) + ' · ' + (p.percent || 0) + '%') : null
 
   return h('div', null,
     h(ui.Card, { title: '迁移与备份' },

@@ -129,7 +129,7 @@ const ok = (name, cond, detail = '') => { if (cond) { pass++; console.log('PASS'
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const port = server.address().port;
-  const { s3Get } = await import('../lib/s3.mjs');
+  const { s3Get, s3GetFile } = await import('../lib/s3.mjs');
   const settings = {
     s3Enabled: true, s3Endpoint: `http://127.0.0.1:${port}/s3`, s3Region: 'us-east-1', s3Bucket: 'b',
     s3Prefix: 'p/', s3AccessKey: 'AK', s3SecretKey: 'SK', s3PathStyle: true,
@@ -138,6 +138,26 @@ const ok = (name, cond, detail = '') => { if (cond) { pass++; console.log('PASS'
   server.close();
   ok('s3 get bytes', buf.toString() === 'payload');
   ok('s3 basePath in URL', seen.url === '/s3/b/p/x.zip', seen.url);
+
+  // 流式下载：mock 分块响应 + 进度
+  const dlServer = http.createServer((req, res) => {
+    const body = Buffer.alloc(250 * 1024, 5);
+    res.writeHead(200, { 'content-length': String(body.length) });
+    let off = 0;
+    const timer = setInterval(() => {
+      if (off >= body.length) { clearInterval(timer); res.end(); return; }
+      res.write(body.subarray(off, off + 64 * 1024)); off += 64 * 1024;
+    }, 5);
+  });
+  await new Promise((r) => dlServer.listen(0, '127.0.0.1', r));
+  const dlPort = dlServer.address().port;
+  const dlSettings = { ...settings, s3Endpoint: 'http://127.0.0.1:' + dlPort, s3Bucket: 'b', s3Prefix: 'p/', s3PathStyle: true };
+  const dlFile = path.join(tmp, 'download.bin');
+  const dlProgress = [];
+  await s3GetFile(dlSettings, 'p/x.zip', dlFile, (sent, total) => dlProgress.push([sent, total]));
+  dlServer.close();
+  ok('s3GetFile bytes', fs.statSync(dlFile).size === 250 * 1024);
+  ok('s3GetFile progress', dlProgress.length > 0 && dlProgress.at(-1)[0] === 250 * 1024 && dlProgress.at(-1)[1] === 250 * 1024, JSON.stringify(dlProgress.at(-1)));
 }
 
 // 6) S3 流式上传文件（s3PutFile）

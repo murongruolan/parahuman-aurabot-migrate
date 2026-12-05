@@ -4,12 +4,12 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, unlinkSync } from '
 import { join, basename, resolve } from 'node:path';
 import { buildBackup, cleanupBuildDirs, listLocalBackups, pruneLocalBackups } from './lib/backup.mjs';
 import { restorePackage } from './lib/restore.mjs';
-import { s3Ready, s3PutFile, s3Get, s3List, pruneRemote } from './lib/s3.mjs';
+import { s3Ready, s3PutFile, s3GetFile, s3List, pruneRemote } from './lib/s3.mjs';
 
 export default {
   id: 'aurabot-migrate',
   name: '迁移与备份',
-  version: '0.1.5',
+  version: '0.1.6',
   api: 1,
   description: '一键备份/恢复 Aurabot 数据与 DSH 会话；可选包含 Core 记忆和 DSH 附件，支持 S3 兼容存储、定时备份与保留最新 N 份。',
   defaults: {
@@ -104,17 +104,48 @@ export default {
       }
     }
 
-    async function runRestore(name) {
+    async function runRestore(name, opts = {}) {
       if (job) return { ok: false, message: '已有备份/恢复在进行' };
-      const file = join(backupsDir, basename(String(name || '')));
-      if (!existsSync(file)) return { ok: false, message: '找不到备份：' + name };
-      job = { type: 'restore', startedAt: Date.now(), name: basename(file) };
-      state.running = true;
-      saveState();
+      const settings = api.settings();
+      let file = '';
+      let displayName = '';
+      if (opts.s3Key) {
+        const key = String(opts.s3Key);
+        displayName = basename(key);
+        if (!/^aurabot-migrate-.*\.zip$/.test(displayName)) return { ok: false, message: '对象名不合法' };
+        if (!s3Ready(settings)) return { ok: false, message: 'S3 未配置完整' };
+        file = join(backupsDir, displayName);
+        job = { type: 'restore', phase: 'download', startedAt: Date.now(), name: displayName };
+        state.running = true;
+        state.lastError = '';
+        saveState();
+        try {
+          setProgress({ phase: 's3-download', sent: 0, total: 0, percent: 0 });
+          await s3GetFile(settings, key, file, (sent, total) => setProgress({ phase: 's3-download', sent, total, percent: total ? Math.round(sent / total * 100) : 0 }));
+        } catch (error) {
+          try { unlinkSync(file); } catch {}
+          state.lastError = 'S3 下载失败：' + String(error?.message || error).slice(0, 260);
+          log.error?.(state.lastError);
+          job = null;
+          state.running = false;
+          setProgress(null);
+          saveState();
+          return { ok: false, message: state.lastError };
+        }
+      } else {
+        displayName = basename(String(name || ''));
+        file = join(backupsDir, displayName);
+        if (!existsSync(file)) return { ok: false, message: '找不到备份：' + name };
+        job = { type: 'restore', phase: 'restore', startedAt: Date.now(), name: displayName };
+        state.running = true;
+        state.lastError = '';
+        saveState();
+      }
       try {
+        setProgress({ phase: 'restore', percent: 0 });
         const result = await restorePackage({ file, dataDir: backupsDir, dshHome, log });
-        state.lastRestore = { at: new Date().toISOString(), name: basename(file), staged: result.staged, core: result.core, attachments: result.attachments };
-        log.info?.(`恢复已暂存：${basename(file)}；Core=${result.core?.restored ? '已恢复' : '跳过'}；附件=${result.attachments} 个；重启 DSH 生效`);
+        state.lastRestore = { at: new Date().toISOString(), name: displayName, staged: result.staged, core: result.core, attachments: result.attachments };
+        log.info?.(`恢复已暂存：${displayName}；Core=${result.core?.restored ? '已恢复' : '跳过'}；附件=${result.attachments} 个；重启 DSH 生效`);
         return { ok: true, message: '恢复已暂存。重启 DSH 后生效。', result: state.lastRestore };
       } catch (error) {
         state.lastError = String(error?.message || error).slice(0, 300);
@@ -123,6 +154,7 @@ export default {
       } finally {
         job = null;
         state.running = false;
+        setProgress(null);
         saveState();
       }
     }
@@ -197,12 +229,9 @@ export default {
       const key = String(body?.key || '');
       const name = basename(key);
       if (!/^aurabot-migrate-.*\.zip$/.test(name)) return { ok: false, message: '对象名不合法' };
-      try {
-        const buf = await s3Get(api.settings(), key);
-        writeFileSync(join(backupsDir, name), buf);
-        runRestore(name).catch(() => {});
-        return { ok: true, message: '已从 S3 下载并开始恢复；完成后重启 DSH 生效' };
-      } catch (e) { return { ok: false, message: 'S3 下载失败：' + e.message }; }
+      if (job) return { ok: false, message: '已有备份/恢复在进行' };
+      runRestore('', { s3Key: key }).catch(() => {});
+      return { ok: true, message: '已开始从 S3 下载；面板会显示下载进度，完成后自动进入恢复' };
     });
 
     return { runBackup, runRestore, status: () => state };
